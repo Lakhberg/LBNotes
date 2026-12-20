@@ -1,0 +1,34 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+# 1.1.0-alpha03+ needed for SlidingWindowModel smoothing / custom brushes (pen-feel tuning)
+ink = "1.1.0-alpha12"
+inputMotionPrediction = "1.0.1"
+composeBom = "2026.11.01"
+activityCompose = "1.13.0"
+junit = "4.13.2"
+json = "20231013"
+
+[libraries]
+androidx-ink-authoring         = { module = "androidx.ink:ink-authoring",         version.ref = "ink" }
+androidx-ink-brush             = { module = "androidx.ink:ink-brush",             version.ref = "ink" }
+androidx-ink-geometry          = { module = "androidx.ink:ink-geometry",          version.ref = "ink" }
+androidx-ink-nativeloader      = { module = "androidx.ink:ink-nativeloader",      version.ref = "ink" }
+androidx-ink-rendering         = { module = "androidx.ink:ink-rendering",         version.ref = "ink" }
+androidx-ink-strokes           = { module = "androidx.ink:ink-strokes",           version.ref = "ink" }
+androidx-ink-storage           = { module = "androidx.ink:ink-storage",           version.ref = "ink" }
+androidx-ink-authoring-android = { module = "androidx.ink:ink-authoring-android", version.ref = "ink" }
+androidx-ink-authoring-compose = { module = "androidx.ink:ink-authoring-compose", version.ref = "ink" }
+androidx-ink-brush-compose     = { module = "androidx.ink:ink-brush-compose",     version.ref = "ink" }
+androidx-ink-geometry-compose  = { module = "androidx.ink:ink-geometry-compose",  version.ref = "ink" }
+androidx-input-motionprediction = { module = "androidx.input:input-motionprediction", version.ref = "inputMotionPrediction" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+junit = { module = "junit:junit", version.ref = "junit" }
+org-json = { module = "org.json:json", version.ref = "json" } # the Android stub of org.json does nothing in JVM unit tests
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
