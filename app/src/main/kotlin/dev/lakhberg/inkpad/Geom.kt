@@ -89,39 +89,49 @@ object Geom {
     fun dist(a: P, b: P) = hypot(a.x - b.x, a.y - b.y)
 }
 
-/** "Scribble to erase" detection, pure so it is unit-tested. */
+/**
+ * "Scribble to erase" detection, pure so it is unit-tested. Shape: 3+ sharp reversals along the dominant axis, each at least 30% of
+ * the scribble's extent (jitter, hooks and rounded cursive loops do not count). Target: a stroke is erased when the scribble's box
+ * covers 60% of its width and 40% of its height (Microsoft Ink guidance) and the scribble touches it. Sources: cnote PR 39, CoDe Magazine "Ink Recognition".
+ */
 object Scribble {
-    private fun segDist(px: Float, py: Float, a: P, b: P): Float {
-        val dx = b.x - a.x; val dy = b.y - a.y; val l2 = dx * dx + dy * dy
-        val t = if (l2 == 0f) 0f else (((px - a.x) * dx + (py - a.y) * dy) / l2).coerceIn(0f, 1f)
-        return hypot(px - (a.x + t * dx), py - (a.y + t * dy))
-    }
-    private fun near(p: P, path: List<P>, pad: Float): Boolean {
-        if (path.size == 1) return hypot(p.x - path[0].x, p.y - path[0].y) <= pad
-        for (i in 0 until path.size - 1) if (segDist(p.x, p.y, path[i], path[i + 1]) <= pad) return true
+    private class Box(val x0: Float, val y0: Float, val x1: Float, val y1: Float)
+    private fun box(p: List<P>) = Box(p.minOf { it.x }, p.minOf { it.y }, p.maxOf { it.x }, p.maxOf { it.y })
+    private fun touches(st: List<P>, sc: List<P>, pad: Float): Boolean {
+        for (i in 0 until sc.size - 1) { val a = sc[i]; val b = sc[i + 1]
+            for (q in st) {
+                val dx = b.x - a.x; val dy = b.y - a.y; val l2 = dx * dx + dy * dy
+                val t = if (l2 == 0f) 0f else (((q.x - a.x) * dx + (q.y - a.y) * dy) / l2).coerceIn(0f, 1f)
+                if (hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy)) <= pad) return true
+            } }
         return false
     }
-    /** Indexes of [others] the scribble [sc] erases; empty when [sc] is not a scribble or is not drawn over ink. */
+    private fun reversals(sc: List<P>, b: Box): Int {
+        val horizontal = b.x1 - b.x0 >= b.y1 - b.y0
+        val v = sc.map { if (horizontal) it.x else it.y }
+        val extent = v.max() - v.min()
+        if (extent < 40f) return 0
+        val min = 0.3f * extent
+        var n = 0; var dir = 0; var ext = v[0]
+        for (x in v) {
+            if (dir >= 0 && x > ext) { ext = x; if (dir == 0) dir = 1 }
+            else if (dir == 1 && ext - x >= min) { n++; dir = -1; ext = x }
+            else if (dir == -1 && x < ext) ext = x
+            else if (dir == -1 && x - ext >= min) { n++; dir = 1; ext = x }
+            else if (dir == 1 && x > ext) ext = x
+        }
+        return n
+    }
+    /** Indexes of [others] the scribble [sc] erases; empty when [sc] is not a scribble or touches no ink. */
     fun victims(sc: List<P>, others: List<List<P>>): List<Int> {
         if (sc.size < 12 || others.isEmpty()) return emptyList()
-        var len = 0f; var turns = 0; var ax = 0f; var ay = 0f; var last = sc[0]
-        for (q in sc.drop(1)) {
-            val dx = q.x - last.x; val dy = q.y - last.y; val d = hypot(dx, dy)
-            if (d < 12f) continue
-            len += d
-            if ((ax != 0f || ay != 0f) && (ax * dx + ay * dy) / (hypot(ax, ay) * d) < -0.5f) turns++ // a near-reversal, not just a bend
-            ax = dx; ay = dy; last = q
+        val b = box(sc)
+        if (hypot(b.x1 - b.x0, b.y1 - b.y0) > 1000f || reversals(sc, b) < 3) return emptyList()
+        return others.indices.filter { i ->
+            val o = box(others[i])
+            val w = maxOf(o.x1 - o.x0, 24f); val h = maxOf(o.y1 - o.y0, 24f) // thin strokes (a dash, an underline) still have some height
+            val ix = minOf(o.x0 + w, b.x1) - maxOf(o.x0, b.x0); val iy = minOf(o.y0 + h, b.y1) - maxOf(o.y0, b.y0)
+            ix >= 0.6f * w && iy >= 0.4f * h && touches(others[i], sc, 18f)
         }
-        val x0 = sc.minOf { it.x }; val x1 = sc.maxOf { it.x }; val y0 = sc.minOf { it.y }; val y1 = sc.maxOf { it.y }
-        val diag = hypot(x1 - x0, y1 - y0)
-        if (turns < 4 || diag > 1000f || len < 2.5f * diag) return emptyList()
-        val pad = 18f
-        val cand = others.indices.filter { i -> others[i].any { it.x in x0 - 24f..x1 + 24f && it.y in y0 - 24f..y1 + 24f } }
-        if (cand.isEmpty()) return emptyList()
-        // most of the scribble must lie on existing ink: cursive written beside or below old text is not a scribble
-        val onInk = sc.count { p -> cand.any { near(p, others[it], 32f) } }
-        if (onInk < 0.5f * sc.size) return emptyList()
-        // a stroke is erased only when the scribble covers about a third of it, not when it is merely touched
-        return cand.filter { i -> others[i].count { near(it, sc, pad) } >= 0.35f * others[i].size }
     }
 }

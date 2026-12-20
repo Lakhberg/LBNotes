@@ -52,23 +52,18 @@ class GeomClipTest {
 
 class ScribbleTest {
     private fun line(x0: Float, y0: Float, x1: Float, y1: Float, n: Int = 40) = (0..n).map { P(x0 + (x1 - x0) * it / n, y0 + (y1 - y0) * it / n) }
-    @org.junit.Test fun scribbleOverAWordErasesIt() {
-        val word = line(0f, 100f, 200f, 100f)
-        val sc = (0..60).map { i -> P(if ((i / 2) % 2 == 0) 10f else 190f, 80f + i * 0.7f) }
-        org.junit.Assert.assertEquals(listOf(0), Scribble.victims(sc, listOf(word)))
-    }
-    @org.junit.Test fun scribbleOnBlankPageIsNotErase() {
-        val sc = (0..60).map { i -> P(if ((i / 2) % 2 == 0) 10f else 190f, 80f + i * 0.7f) }
-        org.junit.Assert.assertTrue(Scribble.victims(sc, listOf(line(0f, 900f, 200f, 900f))).isEmpty())
-    }
-    @org.junit.Test fun touchingOnlyTheTipOfAStrokeDoesNotErase() {
-        val far = line(0f, 100f, 2000f, 100f)  // very long stroke: the scribble covers only its start
-        val near = line(0f, 100f, 200f, 100f)
-        val sc = (0..60).map { i -> P(if ((i / 2) % 2 == 0) 10f else 190f, 80f + i * 0.7f) }
-        org.junit.Assert.assertEquals(listOf(1), Scribble.victims(sc, listOf(far, near)))
-    }
-    @org.junit.Test fun cursiveLoopsAreNotAScribble() {
-        val wave = (0..80).map { i -> P(i * 6f, 100f + 20f * kotlin.math.sin(i * 0.8f)) }
-        org.junit.Assert.assertTrue(Scribble.victims(wave, listOf(wave)).isEmpty())
+    private fun word(x0: Float = 0f, y: Float = 100f) = (0..40).map { P(x0 + it * 5f, y + 12f * kotlin.math.sin(it * 0.6f)) } // cursive-like, 200 px wide
+    /** [passes] horizontal passes over x0..x1, stepping down 6 px each. */
+    private fun scribble(x0: Float, x1: Float, y: Float, passes: Int) = (0 until passes).flatMap { k ->
+        val a = if (k % 2 == 0) x0 else x1; val c = x0 + x1 - a; (0..10).map { P(a + (c - a) * it / 10f, y + k * 6f) } }
+
+    @org.junit.Test fun fourPassesOverAWordErasesIt() = org.junit.Assert.assertEquals(listOf(0), Scribble.victims(scribble(-10f, 210f, 92f, 4), listOf(word())))
+    @org.junit.Test fun twoPassesIsNotAScribble() = org.junit.Assert.assertTrue(Scribble.victims(scribble(-10f, 210f, 92f, 2), listOf(word())).isEmpty())
+    @org.junit.Test fun scribbleOnBlankPaperErasesNothing() = org.junit.Assert.assertTrue(Scribble.victims(scribble(-10f, 210f, 92f, 4), listOf(line(0f, 900f, 200f, 900f))).isEmpty())
+    @org.junit.Test fun aLongLineIsNotEatenByAScribbleOverItsStart() = org.junit.Assert.assertTrue(Scribble.victims(scribble(-10f, 210f, 92f, 4), listOf(line(0f, 100f, 2000f, 100f))).isEmpty())
+    @org.junit.Test fun neighbouringWordIsKept() = org.junit.Assert.assertEquals(listOf(0), Scribble.victims(scribble(-10f, 210f, 92f, 4), listOf(word(), word(300f))))
+    @org.junit.Test fun cursiveWritingIsNotAScribble() {
+        val text = (0..120).map { P(it * 4f, 100f + 20f * kotlin.math.sin(it * 0.8f)) }
+        org.junit.Assert.assertTrue(Scribble.victims(text, listOf(text)).isEmpty())
     }
 }

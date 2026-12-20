@@ -111,12 +111,11 @@ fun EditorChrome(
         val peek = (1f - shown).coerceIn(0f, 1f)
         if (peek > 0.01f) Box(Modifier.align(Alignment.TopCenter).padding(top = tabsH).fillMaxWidth().height(30.dp).graphicsLayer { alpha = peek }
             .background(PillBg).semantics { contentDescription = "Show toolbar" }
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Enter && e.changes.any { it.type == PointerType.Stylus || it.type == PointerType.Mouse }) { vm.hoverExpanded = true; vm.barShown = true } } } }
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Enter && e.changes.any { it.type == PointerType.Stylus || it.type == PointerType.Mouse }) { vm.barShown = true } } } }
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { vm.barShown = true }, Alignment.Center) {
             ToolIcon(IconKind.ChevronDown, Color.White, Modifier.size(24.dp))
         }
         if (shown > 0.001f) Column(Modifier.fillMaxWidth().padding(top = tabsH)
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Exit && vm.hoverExpanded && !vm.menuOpen && e.changes.any { it.type == PointerType.Stylus || it.type == PointerType.Mouse }) { vm.hoverExpanded = false; vm.optionsOpen = false; vm.barShown = false } } } }
             .graphicsLayer { translationY = -size.height * (1f - shown); alpha = (shown * 1.6f).coerceAtMost(1f) }, horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.fillMaxWidth().shadow(8.dp, androidx.compose.ui.graphics.RectangleShape)
                 .background(PillBg, androidx.compose.ui.graphics.RectangleShape)
@@ -145,7 +144,6 @@ fun EditorChrome(
                     }
                     Spacer(Modifier.weight(1f))
                     var menu by remember { mutableStateOf(false) }
-                    androidx.compose.runtime.LaunchedEffect(menu) { vm.menuOpen = menu }
                     Box {
                         IconBtn(IconKind.More, label = "More") { menu = true }
                         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp)) {
@@ -163,7 +161,7 @@ fun EditorChrome(
                 }
             }
             Box(Modifier.width(96.dp).height(28.dp).background(PillBg, RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp)).semantics { contentDescription = "Hide toolbar" }
-                .clickable { vm.optionsOpen = false; vm.hoverExpanded = false; vm.barShown = false }, Alignment.Center) { ToolIcon(IconKind.ChevronUp, Color.White, Modifier.size(22.dp)) }
+                .clickable { vm.optionsOpen = false; vm.barShown = false }, Alignment.Center) { ToolIcon(IconKind.ChevronUp, Color.White, Modifier.size(22.dp)) }
             androidx.compose.animation.AnimatedVisibility(optionsVisible, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.8f, 500f), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)),
                 exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(100)) + androidx.compose.animation.scaleOut(targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f))) {
                 Row(Modifier.padding(top = 8.dp).shadow(8.dp, RoundedCornerShape(8.dp)).background(PillBg, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp).animateContentSize(),

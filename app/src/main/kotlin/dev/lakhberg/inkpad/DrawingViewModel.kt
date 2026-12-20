@@ -708,8 +708,6 @@ class DrawingViewModel : ViewModel() {
     val pageTopInset get() = topInset + 24f // a page jumped to starts just under the bar
     var barShown by mutableStateOf(true)
     var optionsOpen by mutableStateOf(false) // the options card under the dock
-    var hoverExpanded = false // the dock was opened by the pen hovering over the collapsed bar: it closes again when the pen leaves
-    var menuOpen = false      // the dock menu is open (its popup would otherwise count as "the pen left")
     /** True when the screen point is on a page (not on the desk around or between pages): the pen only writes there. */
     fun onPage(p: Offset): Boolean {
         if (pages.isEmpty()) return false

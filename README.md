@@ -10,7 +10,7 @@ Native Android (Kotlin, Jetpack Compose, [Jetpack Ink](https://developer.android
 
 ## Download
 
-Get the signed APK from the [latest release](../../releases/latest) (`LBNotes-1.0.1.apk`) and open it on the tablet (allow "install unknown apps" for your browser or file manager when asked).
+Get the signed APK from the [latest release](../../releases/latest) (`LBNotes-1.0.2.apk`) and open it on the tablet (allow "install unknown apps" for your browser or file manager when asked).
 
 ## Features
 
