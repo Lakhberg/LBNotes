@@ -131,8 +131,8 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 35) window.decorView.requestedFrameRate = 120f // the HIGH category is only 90 Hz on this panel; the system caps apps at 120
         setContent {
           InkTheme(vm.dark) {
-            androidx.compose.runtime.SideEffect { // Home follows the theme; the editor sits on a light desk, so its status bar icons stay dark
-                val light = if (vm.screen == Screen.Editor) true else !vm.dark
+            androidx.compose.runtime.SideEffect { // bars follow the theme: the editor desk is light or dark with it
+                val light = !vm.dark
                 enableEdgeToEdge(if (light) androidx.activity.SystemBarStyle.light(0, 0) else androidx.activity.SystemBarStyle.dark(0))
             }
             val homeGrid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -175,7 +175,7 @@ fun InkScreen(vm: DrawingViewModel, gestures: GestureMap, exports: ExportActions
         launch { snapshotFlow { vm.hover }.collectLatest { if (it != null) { delay(1500); vm.hover = null } } }           // the dot must not linger if the pen vanishes
     }
 
-    Box(Modifier.fillMaxSize().background(Color(DESK_ARGB)).onSizeChanged { vm.setView(it) }) {
+    Box(Modifier.fillMaxSize().background(deskColor(vm.dark)).onSizeChanged { vm.setView(it) }) {
         Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }) { DocCanvas(vm) }
         // Always mounted: taking a layer out of composition while a page loads would cut a fling dead and drop the gesture in progress.
         when (vm.mode) {

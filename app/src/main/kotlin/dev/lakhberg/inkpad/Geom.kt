@@ -88,3 +88,40 @@ object Geom {
 
     fun dist(a: P, b: P) = hypot(a.x - b.x, a.y - b.y)
 }
+
+/** "Scribble to erase" detection, pure so it is unit-tested. */
+object Scribble {
+    private fun segDist(px: Float, py: Float, a: P, b: P): Float {
+        val dx = b.x - a.x; val dy = b.y - a.y; val l2 = dx * dx + dy * dy
+        val t = if (l2 == 0f) 0f else (((px - a.x) * dx + (py - a.y) * dy) / l2).coerceIn(0f, 1f)
+        return hypot(px - (a.x + t * dx), py - (a.y + t * dy))
+    }
+    private fun near(p: P, path: List<P>, pad: Float): Boolean {
+        if (path.size == 1) return hypot(p.x - path[0].x, p.y - path[0].y) <= pad
+        for (i in 0 until path.size - 1) if (segDist(p.x, p.y, path[i], path[i + 1]) <= pad) return true
+        return false
+    }
+    /** Indexes of [others] the scribble [sc] erases; empty when [sc] is not a scribble or is not drawn over ink. */
+    fun victims(sc: List<P>, others: List<List<P>>): List<Int> {
+        if (sc.size < 12 || others.isEmpty()) return emptyList()
+        var len = 0f; var turns = 0; var ax = 0f; var ay = 0f; var last = sc[0]
+        for (q in sc.drop(1)) {
+            val dx = q.x - last.x; val dy = q.y - last.y; val d = hypot(dx, dy)
+            if (d < 12f) continue
+            len += d
+            if ((ax != 0f || ay != 0f) && (ax * dx + ay * dy) / (hypot(ax, ay) * d) < -0.5f) turns++ // a near-reversal, not just a bend
+            ax = dx; ay = dy; last = q
+        }
+        val x0 = sc.minOf { it.x }; val x1 = sc.maxOf { it.x }; val y0 = sc.minOf { it.y }; val y1 = sc.maxOf { it.y }
+        val diag = hypot(x1 - x0, y1 - y0)
+        if (turns < 4 || diag > 1000f || len < 2.5f * diag) return emptyList()
+        val pad = 18f
+        val cand = others.indices.filter { i -> others[i].any { it.x in x0 - 24f..x1 + 24f && it.y in y0 - 24f..y1 + 24f } }
+        if (cand.isEmpty()) return emptyList()
+        // most of the scribble must lie on existing ink: cursive written beside or below old text is not a scribble
+        val onInk = sc.count { p -> cand.any { near(p, others[it], 32f) } }
+        if (onInk < 0.5f * sc.size) return emptyList()
+        // a stroke is erased only when the scribble covers about a third of it, not when it is merely touched
+        return cand.filter { i -> others[i].count { near(it, sc, pad) } >= 0.35f * others[i].size }
+    }
+}

@@ -60,7 +60,7 @@ fun OpenCloseOverlay(vm: DrawingViewModel) {
         val r = Rect(lerp(from.topLeft, to.topLeft, k), lerp(from.bottomRight, to.bottomRight, k))
         val alpha = if (a.open) fade.value else (1f - ((k - 0.85f) / 0.15f)).coerceIn(0f, 1f)
         val radius = (if (a.open) CARD_RADIUS * (1f - k) else CARD_RADIUS * k) * density
-        if (a.open) drawRect(Color(DESK_ARGB), alpha = (k * 1.5f).coerceAtMost(1f) * fade.value)
+        if (a.open) drawRect(deskColor(vm.dark), alpha = (k * 1.5f).coerceAtMost(1f) * fade.value)
         val clip = Path().apply { addRoundRect(RoundRect(r, CornerRadius(radius))) }
         clipPath(clip) {
             val img = a.img

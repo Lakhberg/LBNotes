@@ -49,3 +49,26 @@ class GeomClipTest {
         org.junit.Assert.assertEquals(2, Geom.clipRect(listOf(P(1f, 5f), P(5f, 5f), P(15f, 5f), P(15f, 8f), P(5f, 8f), P(1f, 8f)), 10f, 10f).size)
     }
 }
+
+class ScribbleTest {
+    private fun line(x0: Float, y0: Float, x1: Float, y1: Float, n: Int = 40) = (0..n).map { P(x0 + (x1 - x0) * it / n, y0 + (y1 - y0) * it / n) }
+    @org.junit.Test fun scribbleOverAWordErasesIt() {
+        val word = line(0f, 100f, 200f, 100f)
+        val sc = (0..60).map { i -> P(if ((i / 2) % 2 == 0) 10f else 190f, 80f + i * 0.7f) }
+        org.junit.Assert.assertEquals(listOf(0), Scribble.victims(sc, listOf(word)))
+    }
+    @org.junit.Test fun scribbleOnBlankPageIsNotErase() {
+        val sc = (0..60).map { i -> P(if ((i / 2) % 2 == 0) 10f else 190f, 80f + i * 0.7f) }
+        org.junit.Assert.assertTrue(Scribble.victims(sc, listOf(line(0f, 900f, 200f, 900f))).isEmpty())
+    }
+    @org.junit.Test fun touchingOnlyTheTipOfAStrokeDoesNotErase() {
+        val far = line(0f, 100f, 2000f, 100f)  // very long stroke: the scribble covers only its start
+        val near = line(0f, 100f, 200f, 100f)
+        val sc = (0..60).map { i -> P(if ((i / 2) % 2 == 0) 10f else 190f, 80f + i * 0.7f) }
+        org.junit.Assert.assertEquals(listOf(1), Scribble.victims(sc, listOf(far, near)))
+    }
+    @org.junit.Test fun cursiveLoopsAreNotAScribble() {
+        val wave = (0..80).map { i -> P(i * 6f, 100f + 20f * kotlin.math.sin(i * 0.8f)) }
+        org.junit.Assert.assertTrue(Scribble.victims(wave, listOf(wave)).isEmpty())
+    }
+}

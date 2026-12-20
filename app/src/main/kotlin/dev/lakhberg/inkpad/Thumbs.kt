@@ -15,7 +15,8 @@ import java.io.File
 
 /** Paper colours shared by the editor and the thumbnails. */
 const val PAPER_ARGB = 0xFFF6F3EA.toInt()
-const val DESK_ARGB = 0xFFD9D5CB.toInt()
+/** The area around the pages in the editor: neutral grey in the light theme, dark grey (not black, so black pages keep an edge) in the dark theme. */
+fun deskColor(dark: Boolean) = androidx.compose.ui.graphics.Color(if (dark) 0xFF17181B else 0xFFDADBDE)
 
 enum class Layer { Highlighter, Ink, All }
 

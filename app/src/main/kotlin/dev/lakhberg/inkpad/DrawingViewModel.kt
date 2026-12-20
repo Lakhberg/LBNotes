@@ -881,16 +881,15 @@ class DrawingViewModel : ViewModel() {
     /** Wet strokes arrive in document coordinates: each goes to the page its first point is on, shifted into page coordinates. */
     fun onStrokesFinished(finished: List<Stroke>) {
         val add = HashMap<String, MutableList<Stroke>>()
+        val scribbled = HashMap<String, MutableSet<Stroke>>()
         for (st in finished) {
             val i = layout.pageAt(st.inputs.get(0).y).coerceIn(0, pages.lastIndex)
             val id = pages[i].id
             if (!pageStrokes.containsKey(id)) pageStrokes[id] = PageFile.load(store!!.pageFile(nbId, id)) // not loaded yet (a fast flick): load it now, never drop the stroke
             val local = StrokeOps.translate(st, 0f, -layout.tops[i])
-            val victims = if (tool != Tool.Highlighter) scribbleVictims(local, strokesOf(id)) else emptyList()
-            if (victims.isNotEmpty()) { // a scribble over writing erases it and is not kept
-                val base = add[id]?.let { it as List<Stroke> } ?: strokesOf(id)
-                add[id] = (base - victims.toSet()).toMutableList(); continue
-            }
+            val others = strokesOf(id)
+            val hit = if (tool != Tool.Highlighter && local.inputs.size >= 12) Scribble.victims(StrokeOps.points(local), others.map { StrokeOps.points(it) }) else emptyList()
+            if (hit.isNotEmpty()) scribbled.getOrPut(id) { HashSet() }.addAll(hit.map { others[it] })
             val sn = snapped(local)
             val pg = pages[i]
             val kept = if (sn.inputs.size < 2) listOf(sn) else {
@@ -899,31 +898,15 @@ class DrawingViewModel : ViewModel() {
                 if (runs.size == 1 && runs[0] === pts) listOf(if (sn === local) smoothed(local) else sn) else runs.map { StrokeOps.fromPoints(sn, it) } // shortcut: a stroke that ran off the page loses its tilt data
             }
             add.getOrPut(id) { strokesOf(id).toMutableList() }.addAll(kept)
+            if (id in scribbled) scribbled.getValue(id).addAll(kept)
         }
-        commitPages(add)
+        commitPages(add) // the scribble is first kept as ordinary ink, so the erase below is its own undo step
+        if (scribbled.isNotEmpty()) {
+            commitPages(scribbled.mapValues { (id, gone) -> strokesOf(id).filter { it !in gone } })
+            toast = "Scribble erased"; toastAction = "Undo" to { undo() }
+        }
     }
 
-    /** A tight back-and-forth zigzag drawn over existing strokes = "scribble to erase": returns the strokes it crosses, else empty. */
-    private fun scribbleVictims(sc: Stroke, existing: List<Stroke>): List<Stroke> {
-        if (existing.isEmpty() || sc.inputs.size < 12) return emptyList()
-        val pts = StrokeOps.points(sc)
-        var len = 0f; var turns = 0
-        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-        var ax = 0f; var ay = 0f; var last = pts[0]
-        for (q in pts) { minX = minOf(minX, q.x); maxX = maxOf(maxX, q.x); minY = minOf(minY, q.y); maxY = maxOf(maxY, q.y) }
-        for (q in pts.drop(1)) {
-            val dx = q.x - last.x; val dy = q.y - last.y; val d = kotlin.math.hypot(dx, dy)
-            if (d < 12f) continue // ignore jitter; segments shorter than this do not count as a direction
-            len += d
-            if (ax != 0f || ay != 0f) { if (ax * dx + ay * dy < 0f) turns++ } // direction flipped by more than 90 degrees
-            ax = dx; ay = dy; last = q
-        }
-        val diag = kotlin.math.hypot(maxX - minX, maxY - minY)
-        if (turns < 4 || diag > 1000f || len < 3f * diag) return emptyList() // shortcut: thresholds tuned by guess, adjust after pen testing
-        val boxes = pts.zipWithNext().filter { (a, b) -> kotlin.math.hypot(b.x - a.x, b.y - a.y) > 0f }
-            .map { (a, b) -> MutableParallelogram().populateFromSegmentAndPadding(MutableSegment(MutableVec(a.x, a.y), MutableVec(b.x, b.y)), 14f) }
-        return existing.filter { e -> boxes.any { it.intersects(e.shape, AffineTransform.IDENTITY) } }
-    }
 
     fun undo() {
         if (!canUndo) return
