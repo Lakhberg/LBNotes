@@ -86,9 +86,9 @@ object Pens {
     /** Pressure level of a pen or fountain stroke; unknown families (old saves) count as the default. */
     fun levelOf(f: BrushFamily) = entryOf(f)?.level ?: PenCurves.DEFAULT
 
-    fun brush(tool: Tool, color: Color, size: Float, level: Int, style: LineStyle = LineStyle.Solid): Brush {
+    fun brush(tool: Tool, color: Color, size: Float, level: Int, style: LineStyle = LineStyle.Solid, hlAlpha: Float = HIGHLIGHTER_ALPHA): Brush {
         val hi = tool == Tool.Highlighter
         return Brush.createWithComposeColor(
-            family(tool, level, style), color.copy(alpha = if (hi) HIGHLIGHTER_ALPHA else 1f), size, 0.1f)
+            family(tool, level, style), color.copy(alpha = if (hi) hlAlpha else 1f), size, 0.1f)
     }
 }

@@ -745,13 +745,19 @@ class DrawingViewModel : ViewModel() {
     var sizeIdx: Int get() = ts.sizeIdx; set(v) { ts.sizeIdx = v }
     var pressureLevel by mutableIntStateOf(PenCurves.DEFAULT)
     val penSize get() = ts.sizes[ts.sizeIdx]
+    /** Three highlighter opacity presets (each editable) and the chosen one; the default middle value is the old fixed 0.4. */
+    val hlAlphas = mutableStateListOf(0.25f, 0.4f, 0.6f)
+    var hlAlphaIdx by mutableIntStateOf(1); private set
+    val hlAlpha get() = hlAlphas[hlAlphaIdx]
+    fun selectHlAlpha(i: Int) { hlAlphaIdx = i; switchMode(Mode.Draw); penPrefs?.edit()?.putInt("hlAlphaIdx", i)?.apply() }
+    fun setHlAlpha(v: Float) { hlAlphas[hlAlphaIdx] = v.coerceIn(0.1f, 0.9f); penPrefs?.edit()?.putFloat("hlAlpha$hlAlphaIdx", hlAlphas[hlAlphaIdx])?.apply() }
     private var brushKey: List<Any>? = null
     private var brushVal: Brush? = null
     /** Cached: building a native Brush on every read made the ink view re-initialise on each recomposition. */
     val brush: Brush get() {
         val st = if (tool.base == Tool.Pen) lineStyle else LineStyle.Solid
-        val key = listOf(tool, ts.colors[ts.colorIdx], penSize, pressureLevel, st)
-        if (key != brushKey) { brushVal = Pens.brush(tool, ts.colors[ts.colorIdx], penSize, pressureLevel, st); brushKey = key }
+        val key = listOf(tool, ts.colors[ts.colorIdx], penSize, pressureLevel, st, hlAlpha)
+        if (key != brushKey) { brushVal = Pens.brush(tool, ts.colors[ts.colorIdx], penSize, pressureLevel, st, hlAlpha); brushKey = key }
         return brushVal!!
     }
     var snap by mutableStateOf(Snap.Hold); private set
@@ -781,6 +787,8 @@ class DrawingViewModel : ViewModel() {
             st.colorIdx = (if (p.contains("${k}_colorIdx")) p.getInt("${k}_colorIdx", 0) else if (t == Tool.Pen) p.getInt("colorIdx", 0) else 0).coerceIn(0, st.colors.lastIndex)
             st.sizeIdx = (if (p.contains("${k}_sizeIdx")) p.getInt("${k}_sizeIdx", 1) else if (t == Tool.Pen) p.getInt("sizeIdx", 1) else 1).coerceIn(0, st.sizes.lastIndex)
         }
+        for (i in hlAlphas.indices) hlAlphas[i] = p.getFloat("hlAlpha$i", hlAlphas[i]).coerceIn(0.1f, 0.9f)
+        hlAlphaIdx = p.getInt("hlAlphaIdx", 1).coerceIn(0, hlAlphas.lastIndex)
         pressureLevel = p.getInt("pressureLevel", PenCurves.DEFAULT).coerceIn(0, PenCurves.LEVELS - 1)
         tool = Tool.entries.getOrElse(p.getInt("tool", 0)) { Tool.Pen }
         if (tool.base == Tool.Pen) penStyle = tool

@@ -10,12 +10,12 @@ Native Android (Kotlin, Jetpack Compose, [Jetpack Ink](https://developer.android
 
 ## Download
 
-Get the signed APK from the [latest release](../../releases/latest) (`LBNotes-1.0.2.apk`) and open it on the tablet (allow "install unknown apps" for your browser or file manager when asked).
+Get the signed APK from the [latest release](../../releases/latest) (`LBNotes-1.0.3.apk`) and open it on the tablet (allow "install unknown apps" for your browser or file manager when asked).
 
 ## Features
 
 - **Notebooks as one continuous page stack**, with a pull-to-add page, page scrubber, pages grid, trash for deleted pages and notebooks (30 days), and paper types (blank, ruled, grid, dots) with a density slider and cream, white or black page colour.
-- **Pens**: Pen, Ball and Fountain with 5 pressure curves, Highlighter, Marker; Normal, Dashed and Dash-dot line styles; stroke smoothing; shape snap (hold the pen still at the end of a stroke to straighten lines, circles and boxes).
+- **Pens**: Pen, Ball and Fountain with 5 pressure curves, Highlighter, Marker; three thickness presets (tap the chosen one to edit it) and three highlighter opacity presets; Normal, Dashed and Dash-dot line styles; stroke smoothing; shape snap (hold the pen still at the end of a stroke to straighten lines, circles and boxes).
 - **Eraser**: whole-stroke or partial, limited to ink, highlighter or both; scribble over writing to erase it.
 - **Lasso**: select, move, rotate, copy and paste strokes across pages.
 - **PDF import and annotation** (tested at 1000 pages), export of notebooks to PDF, share, and single pages to PNG.

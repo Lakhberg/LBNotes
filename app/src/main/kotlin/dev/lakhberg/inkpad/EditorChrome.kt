@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -80,8 +81,10 @@ private fun Swatch(c: Color, selected: Boolean, label: String, onTap: () -> Unit
 
 /** Round dot as wide as the pen is thick (scaled up so 2 / 5 / 9 stay clearly different); the chosen size has an accent ring. */
 @Composable
-private fun SizeChip(size: Float, selected: Boolean, label: String, onTap: () -> Unit) = Box(
-    Modifier.size(width = 34.dp, height = BTN).clip(RoundedCornerShape(8.dp)).semantics { contentDescription = label }.clickable(onClick = onTap), Alignment.Center) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun SizeChip(size: Float, selected: Boolean, label: String, onEdit: () -> Unit, onTap: () -> Unit) = Box(
+    Modifier.size(width = 34.dp, height = BTN).clip(RoundedCornerShape(8.dp)).semantics { contentDescription = label }
+        .androidx_combined(onTap = { if (selected) onEdit() else onTap() }, onLong = { onTap(); onEdit() }), Alignment.Center) {
     Box(Modifier.size(28.dp).border(if (selected) 2.dp else 0.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(6.dp)), Alignment.Center) {
         Box(Modifier.size((3f + size * 0.7f).coerceIn(4f, 22f).dp).background(Color.White.copy(alpha = if (selected) 1f else 0.6f), CircleShape))
     }
@@ -217,7 +220,18 @@ private fun OptionsRow(vm: DrawingViewModel, onPickColor: (Int) -> Unit, onPress
                 Divider()
                 IconBtn(IconKind.Settings, label = "Pen settings: pressure and gestures", onClick = onPressure); Divider()
             }
-            vm.sizePresets.forEachIndexed { i, v -> SizeChip(v, i == vm.sizeIdx, "Size ${i + 1}") { vm.selectSize(i) } }
+            var edit by remember { mutableStateOf<String?>(null) } // "size" or "alpha": which preset is being edited
+            vm.sizePresets.forEachIndexed { i, v -> SizeChip(v, i == vm.sizeIdx, "Size ${i + 1}", { edit = "size" }) { vm.selectSize(i) } }
+            if (vm.tool.base == Tool.Highlighter) {
+                Divider()
+                vm.hlAlphas.forEachIndexed { i, a -> AlphaChip(vm.slotColors[vm.colorIdx], a, i == vm.hlAlphaIdx, "Opacity ${i + 1}", { edit = "alpha" }) { vm.selectHlAlpha(i) } }
+            }
+            if (edit == "size") PresetDialog("Thickness (preset ${vm.sizeIdx + 1})", vm.penSize, 1f..40f, { vm.setPresetSize(it) }, { edit = null }) { v ->
+                Box(Modifier.height(44.dp).fillMaxWidth(), Alignment.Center) { Box(Modifier.fillMaxWidth().height(v.coerceIn(1f, 40f).dp).background(vm.slotColors[vm.colorIdx].copy(alpha = if (vm.tool.base == Tool.Highlighter) vm.hlAlpha else 1f), CircleShape)) }
+            }
+            if (edit == "alpha") PresetDialog("Opacity (preset ${vm.hlAlphaIdx + 1})", vm.hlAlpha, 0.1f..0.9f, { vm.setHlAlpha(it) }, { edit = null }) { v ->
+                Box(Modifier.height(44.dp).fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Box(Modifier.fillMaxWidth(0.9f).height(24.dp).background(vm.slotColors[vm.colorIdx].copy(alpha = v), RoundedCornerShape(4.dp))) }
+            }
             Divider()
             vm.slotColors.forEachIndexed { i, c -> Swatch(c, i == vm.colorIdx, "Colour ${i + 1}", { vm.selectColor(i) }, { vm.selectColor(i); onPickColor(i) }) }
             IconBtn(IconKind.Plus, label = "Custom colour") { onPickColor(vm.colorIdx) }
@@ -245,4 +259,29 @@ fun PageArrows(vm: DrawingViewModel, modifier: Modifier = Modifier) = Column(
 ) {
     IconBtn(IconKind.ChevronUp, enabled = vm.pageIdx > 0, label = "Previous page") { vm.goToAnimated(vm.pageIdx - 1) }
     IconBtn(IconKind.ChevronDown, enabled = vm.pageIdx < vm.pageCount - 1, label = "Next page") { vm.goToAnimated(vm.pageIdx + 1) }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.androidx_combined(onTap: () -> Unit, onLong: () -> Unit) = this.combinedClickable(onClick = onTap, onLongClick = onLong)
+
+/** Highlighter opacity preset: the current colour at that opacity on a light backing; accent ring when chosen. Tap the chosen one (or long-press any) to edit it. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun AlphaChip(color: Color, alpha: Float, selected: Boolean, label: String, onEdit: () -> Unit, onTap: () -> Unit) = Box(
+    Modifier.size(width = 34.dp, height = BTN).clip(RoundedCornerShape(8.dp)).semantics { contentDescription = label }
+        .combinedClickable(onClick = { if (selected) onEdit() else onTap() }, onLongClick = { onTap(); onEdit() }), Alignment.Center) {
+    Box(Modifier.size(28.dp).border(if (selected) 2.dp else 0.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(6.dp)), Alignment.Center) {
+        Box(Modifier.size(20.dp).background(Color(0xFFF2EFE6), CircleShape).background(color.copy(alpha = alpha), CircleShape))
+    }
+}
+
+/** Slider dialog that edits one preset live. [preview] draws the current value. */
+@Composable
+private fun PresetDialog(title: String, value: Float, range: ClosedFloatingPointRange<Float>, onValue: (Float) -> Unit, onDone: () -> Unit, preview: @Composable (Float) -> Unit) {
+    InkDialog(onDismissRequest = onDone, confirmButton = { DialogButton("Done", BtnKind.Primary, onClick = onDone) }, title = { Text(title) }, text = {
+        Column {
+            preview(value)
+            androidx.compose.material3.Slider(value, onValue, valueRange = range)
+        }
+    })
 }
