@@ -111,7 +111,7 @@ fun SettingsScreen(vm: DrawingViewModel, gestures: GestureMap, onBackup: () -> U
                 }
             }
             Section("Pen") {
-                SettingRow(IconKind.Shapes, "Shape snap", "Hold = keep the pen still at the end of a stroke. Always = any stroke that looks like a shape.") { Segmented(Snap.entries, vm.snap, { it.label }, { when (it) { Snap.Off -> IconKind.ShapesOff; Snap.Hold -> IconKind.ShapesHold; Snap.Always -> IconKind.ShapesAlways } }) { while (vm.snap != it) vm.cycleSnap() } }
+                SettingRow(IconKind.Shapes, "Shape snap", "Hold = keep the pen still at the end of a stroke, then drag to adjust. Always = any stroke that looks like a shape.") { Segmented(Snap.entries, vm.snap, { it.label }, { when (it) { Snap.Off -> IconKind.ShapesOff; Snap.Hold -> IconKind.ShapesHold; Snap.Always -> IconKind.ShapesAlways } }) { while (vm.snap != it) vm.cycleSnap() } }
                 SettingRow(IconKind.Curve, "Smoothing", "Evens out a shaky hand when the stroke ends") { Segmented(listOf(0, 1, 2), vm.smoothing, { listOf("Off", "Low", "High")[it] }) { vm.chooseSmoothing(it) } }
                 PenSettingsBody(vm, gestures)
             }

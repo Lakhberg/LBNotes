@@ -182,6 +182,7 @@ fun InkScreen(vm: DrawingViewModel, gestures: GestureMap, exports: ExportActions
             Mode.Lasso -> LassoLayer(vm)
             Mode.Erase -> EraseLayer(vm)
             Mode.Draw -> WetInk(vm)
+            Mode.Shape -> {} // the finger layer hands pen events to the view model
         }
         FingerLayer(vm)
         EditorChrome(
@@ -199,7 +200,7 @@ fun InkScreen(vm: DrawingViewModel, gestures: GestureMap, exports: ExportActions
 
         if (confirmClear) ConfirmDialog("Clear this page?", "Everything on this page is removed. Undo brings it back until you leave the notebook.", "Clear",
             { vm.clear(); confirmClear = false }, { confirmClear = false })
-        if (picker >= 0) ColorPickerDialog(vm.slotColors[picker], { vm.setSlotColor(picker, it) }) { picker = -1 }
+        if (picker >= 0) ColorPickerDialog(vm.slotColors[picker], { vm.setSlotColor(picker, it) }) { vm.restyle(color = vm.slotColors[picker]); picker = -1 }
         if (settings) PenSettingsDialog(vm, gestures) { settings = false }
         if (pagesOpen) PagesDialog(vm) { pagesOpen = false }
         if (paperOpen) PaperSheet(vm, { paperOpen = false }, Modifier.align(Alignment.CenterEnd).padding(end = 76.dp))
@@ -266,6 +267,7 @@ private fun DocCanvas(vm: DrawingViewModel) {
         // 2. strokes. A dense page is drawn from its baked picture plus any strokes added since; otherwise every page's
         //    highlighter first, then its ink (highlighting never covers writing). Offscreen strokes are skipped when zoomed in.
         val sel = vm.selection
+        val shape = vm.shapeLive
         val live = ArrayList<Triple<Int, List<InkStroke>, Boolean>>() // (page index, strokes to draw live, was baked)
         for (i in vis) {
             val pg = vm.pages.getOrNull(i) ?: continue
@@ -274,11 +276,12 @@ private fun DocCanvas(vm: DrawingViewModel) {
             val e = cache.entries[pg.id]
             val selectedHere = sel.isNotEmpty() && vm.selPage == pg.id
             val moving = vm.inkPan != pan || vm.inkZoom != z // settled copies lag the live view by 40 ms
-            if (e != null && !selectedHere && cache.isPrefixOf(e, list) && (if (z <= 1.0f) kotlin.math.abs(e.zoom - z) < 0.6f * z else moving)) {
+            val editedHere = shape?.replaces != null && shape.page == pg.id // the baked picture still holds the old shape
+            if (e != null && !selectedHere && !editedHere && cache.isPrefixOf(e, list) && (if (z <= 1.0f) kotlin.math.abs(e.zoom - z) < 0.6f * z else moving)) {
                 val ox = pan.x; val oy = pan.y + lay.tops[i] * z
                 c.save(); c.translate(ox, oy); c.scale(z / e.zoom, z / e.zoom); c.drawBitmap(e.bmp, 0f, 0f, bmpPaint); c.restore()
                 if (list.size > e.strokes.size) live.add(Triple(i, list.subList(e.strokes.size, list.size), true))
-            } else if (e == null && list.size >= BAKE_MIN_STROKES && z <= 1.0f && pg.id !in cache.failed) {
+            } else if (e == null && !editedHere && list.size >= BAKE_MIN_STROKES && z <= 1.0f && pg.id !in cache.failed) {
                 // a dense page whose picture is still being made (it was just flung into view): paper only for a moment, like a
                 // tile loading, instead of a 150 ms frame drawing every stroke live
             } else live.add(Triple(i, list, false))
@@ -287,11 +290,12 @@ private fun DocCanvas(vm: DrawingViewModel) {
             val pg = vm.pages.getOrNull(i) ?: continue
             worldToScreen.setScale(z, z); worldToScreen.postTranslate(pan.x, pan.y + lay.tops[i] * z)
             c.save(); c.concat(worldToScreen)
-            val shown = if (baked || strokes.size < 60 || z <= 1.0f && false) strokes else {
+            val all = if (shape?.replaces != null && shape.page == pg.id) strokes.filter { it !== shape.replaces } else strokes
+            val shown = if (baked || all.size < 60) all else {
                 // zoomed in on a dense page: only strokes that touch the screen (page-local rectangle) are drawn
                 val l = -worldToScreenX(pan.x) / z; val t = (-(pan.y + lay.tops[i] * z)) / z
                 val r = l + size.width / z; val b = t + size.height / z
-                strokes.filter { st -> val bb = cache.boundsOf(st); bb == null || (bb[2] >= l && bb[0] <= r && bb[3] >= t && bb[1] <= b) }
+                all.filter { st -> val bb = cache.boundsOf(st); bb == null || (bb[2] >= l && bb[0] <= r && bb[3] >= t && bb[1] <= b) }
             }
             if (sel.isEmpty() || vm.selPage != pg.id) drawStrokes(c, renderer, shown, layer)
             else {
@@ -299,6 +303,25 @@ private fun DocCanvas(vm: DrawingViewModel) {
                 c.save(); c.translate(vm.moveDelta.x, vm.moveDelta.y); drawStrokes(c, renderer, shown.filter { it in sel }, layer); c.restore()
             }
             c.restore()
+        }
+        // the shape under the pen, then the handles of the shape being made or edited
+        val shapePage = shape?.page ?: vm.shapeSel?.page
+        val si = if (shapePage == null) -1 else vm.pages.indexOfFirst { it.id == shapePage }
+        if (si >= 0 && (vm.mode == Mode.Draw || vm.mode == Mode.Shape)) {
+            val top = pan.y + lay.tops[si] * z
+            shape?.let { live ->
+                worldToScreen.setScale(z, z); worldToScreen.postTranslate(pan.x, top)
+                c.save(); c.concat(worldToScreen); renderer.draw(c, live.stroke, worldToScreen); c.restore()
+            }
+            (shape?.shape ?: vm.shapeSel?.shape)?.let { s ->
+                val hs = Shapes.handles(s)
+                hs.forEachIndexed { k, h ->
+                    val at = Offset(pan.x + h.x * z, top + h.y * z)
+                    val rotate = k == hs.lastIndex && hs.size > 2
+                    drawCircle(if (rotate) accent else Color.White, 11f, at)
+                    drawCircle(if (rotate) Color.White else accent, 11f, at, style = Stroke(3f))
+                }
+            }
         }
         // 3. selection outline, lasso loop
         vm.selBounds?.let { b ->
@@ -333,7 +356,7 @@ private fun DocCanvas(vm: DrawingViewModel) {
         }
         // 5. brush preview while the pen hovers (hidden as soon as it touches)
         vm.hover?.let { h ->
-            if (vm.mode == Mode.Draw) {
+            if (vm.mode == Mode.Draw || vm.mode == Mode.Shape) {
                 val r = maxOf(vm.penSize * z / 2f, 4f)
                 drawCircle(vm.slotColors[vm.colorIdx].copy(alpha = 0.45f), r, h)
                 drawCircle(Color(0xAA333333), r, h, style = Stroke(2f))
@@ -418,7 +441,9 @@ private fun FingerLayer(vm: DrawingViewModel) {
                 if (pen != null) {
                     penSeen = now
                     // a stroke may only start on a page: a pen-down on the desk is swallowed (the wet-ink layer ignores consumed events) until the pen lifts
-                    if (ev.type == PointerEventType.Press && vm.mode == Mode.Draw) penBlocked = !vm.onPage(pen.position)
+                    val shapeTook = vm.shapePen(pen.position, pen.pressed, !pen.previousPressed, pen.pressure)
+                    if (shapeTook) pen.consume() // consuming also makes the ink view drop the wet line it had started
+                    if (ev.type == PointerEventType.Press && vm.mode == Mode.Draw) penBlocked = !shapeTook && !vm.onPage(pen.position)
                     if (penBlocked && vm.mode == Mode.Draw) { pen.consume(); if (!pen.pressed) penBlocked = false }
                     flingJob?.cancel()
                     vm.syncInkView()

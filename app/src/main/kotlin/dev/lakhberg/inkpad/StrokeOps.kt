@@ -1,5 +1,7 @@
 package dev.lakhberg.inkpad
 
+import androidx.ink.brush.Brush
+import androidx.ink.brush.InputToolType
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
@@ -35,10 +37,16 @@ object StrokeOps {
 
     /** A stroke with [s]'s brush that follows [pts] (used for snapped shapes). */
     fun fromPoints(s: Stroke, pts: List<P>): Stroke {
-        val b = MutableStrokeInputBatch()
         val first = s.inputs.get(0)
-        val unit = first.strokeUnitLengthCm
-        for (p in pts) b.add(first.toolType, p.x, p.y, p.t, unit, p.pressure, StrokeInput.NO_TILT, StrokeInput.NO_ORIENTATION)
-        return Stroke(s.brush, b)
+        return build(s.brush, first.toolType, first.strokeUnitLengthCm, pts)
+    }
+
+    /** A new stylus stroke along [pts] (the shape tool, which has no hand-drawn source). */
+    fun fromPoints(brush: Brush, pts: List<P>): Stroke = build(brush, InputToolType.STYLUS, StrokeInput.NO_STROKE_UNIT_LENGTH, pts)
+
+    private fun build(brush: Brush, type: InputToolType, unit: Float, pts: List<P>): Stroke {
+        val b = MutableStrokeInputBatch()
+        for (p in pts) b.add(type, p.x, p.y, p.t, unit, p.pressure, StrokeInput.NO_TILT, StrokeInput.NO_ORIENTATION)
+        return Stroke(brush, b)
     }
 }

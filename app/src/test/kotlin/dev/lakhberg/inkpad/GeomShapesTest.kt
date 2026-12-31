@@ -67,13 +67,6 @@ class GeomShapesTest {
         assertNull(Shapes.classify(wave))
     }
 
-    @Test fun holdAtEndDetection() {
-        val moving = (0..20).map { P(it * 20f, 0f, it * 10L) }
-        val held = moving + (1..10).map { P(400f + it * 0.5f, 0f, 200L + it * 60L) } // rests for 600 ms
-        assertFalse(Shapes.heldAtEnd(moving))
-        assertTrue(Shapes.heldAtEnd(held))
-    }
-
     @Test fun outlineIsDenseAndClosedForClosedShapes() {
         val pts = Shapes.outline(Shape.Polygon(square), pressure = 0.5f)
         assertTrue(pts.size > 50)
@@ -81,5 +74,66 @@ class GeomShapesTest {
         assertEquals(pts.first().y, pts.last().y, 0.01f)
         assertTrue(pts.all { it.pressure == 0.5f })
         assertNotNull(Shapes.classify(Shapes.outline(Shape.Ellipse(0f, 0f, 100f, 60f), 1f))) // our own output reads back as a shape
+    }
+
+    private fun back(s: Shape) = Shapes.recognise(Shapes.outline(s, 0.5f))
+    private fun assertSameOutline(a: Shape, b: Shape?) {
+        assertNotNull("not recognised: $a", b)
+        assertEquals(a.javaClass, b!!.javaClass)
+        val x = Shapes.outline(a, 1f); val y = Shapes.outline(b, 1f)
+        assertTrue("$a != $b", x.all { p -> y.minOf { Geom.dist(p, it) } < 5f } && y.all { p -> x.minOf { Geom.dist(p, it) } < 5f })
+    }
+
+    @Test fun everyKindReadsBackFromItsOutline() {
+        for (kind in ShapeKind.entries) for (equal in listOf(false, true)) {
+            val s = Shapes.drawn(kind, P(100f, 200f), P(520f, 430f), equal, 0f)
+            assertSameOutline(s, back(s))
+            val moved = Shapes.moved(Shapes.rotated(s, 0.7f), 33f, -12f)
+            assertSameOutline(moved, back(moved))
+            val small = Shapes.drawn(kind, P(0f, 0f), P(40f, 30f), equal, 0f)
+            assertSameOutline(small, back(small))
+        }
+    }
+
+    @Test fun handwritingIsNotRecognised() {
+        val wavy = (0..60).map { P(it * 6f, 40f * sin(it / 4.0).toFloat(), it * 8L, 0.5f) }
+        assertNull(Shapes.recognise(wavy))
+        val straightButPressed = (0..20).map { P(it * 6f, 0f, it * 8L, 0.2f + it * 0.02f) }
+        assertNull(Shapes.recognise(straightButPressed))
+    }
+
+    private val deg15 = (PI / 12).toFloat()
+
+    @Test fun angleSnapAndEqualSides() {
+        val l = Shapes.drawn(ShapeKind.Line, P(0f, 0f), P(200f, 9f), false, deg15) as Shape.Line
+        assertEquals(0f, l.b.y, 0.01f)
+        val free = Shapes.drawn(ShapeKind.Line, P(0f, 0f), P(200f, 9f), false, 0f) as Shape.Line
+        assertEquals(9f, free.b.y, 0.01f)
+        val sq = Shapes.drawn(ShapeKind.Rect, P(0f, 0f), P(-200f, 90f), true, 0f) as Shape.Polygon
+        assertEquals(Geom.dist(sq.v[0], sq.v[1]), Geom.dist(sq.v[1], sq.v[2]), 0.01f)
+        assertEquals(-200f, sq.v[0].x, 0.01f)
+    }
+
+    @Test fun rectangleCornerDragKeepsOppositeCornerAndSquareness() {
+        val r = Shapes.rotated(Shapes.drawn(ShapeKind.Rect, P(0f, 0f), P(300f, 200f), false, 0f), 0.4f) as Shape.Polygon
+        val d = Shapes.dragHandle(r, 2, P(400f, 400f), false, 0f) as Shape.Polygon
+        assertEquals(r.v[0].x, d.v[0].x, 0.01f); assertEquals(r.v[0].y, d.v[0].y, 0.01f)
+        assertEquals(400f, d.v[2].x, 0.01f); assertEquals(400f, d.v[2].y, 0.01f)
+        val dot = (d.v[1].x - d.v[0].x) * (d.v[3].x - d.v[0].x) + (d.v[1].y - d.v[0].y) * (d.v[3].y - d.v[0].y)
+        assertEquals(0f, dot / (Geom.dist(d.v[0], d.v[1]) * Geom.dist(d.v[0], d.v[3])), 0.001f)
+    }
+
+    @Test fun rotateHandleSnaps() {
+        val r = Shapes.drawn(ShapeKind.Rect, P(0f, 0f), P(200f, 100f), false, 0f)
+        val c = Shapes.center(r)
+        val d = Shapes.dragHandle(r, 4, P(c.x + 100f, c.y - 95f), false, deg15) as Shape.Polygon // about 46 degrees clockwise
+        assertEquals(PI / 4, kotlin.math.atan2(d.v[1].y - d.v[0].y, d.v[1].x - d.v[0].x).toDouble(), 0.001)
+    }
+
+    @Test fun dragAfterHold() {
+        val l = Shapes.adjustHeld(Shape.Line(P(0f, 0f), P(100f, 0f)), P(100f, 0f), P(0f, 300f), 0f) as Shape.Line
+        assertEquals(300f, l.b.y, 0.01f)
+        val e = Shapes.adjustHeld(Shape.Ellipse(0f, 0f, 100f, 50f), P(100f, 0f), P(200f, 0f), 0f) as Shape.Ellipse
+        assertEquals(200f, e.rx, 0.01f); assertEquals(100f, e.ry, 0.01f); assertEquals(0f, e.rot, 0.001f)
     }
 }

@@ -138,11 +138,12 @@ fun EditorChrome(
                     IconBtn(IconKind.Marker, mk, label = "Marker") { pick(mk) { vm.selectTool(Tool.Marker) } }
                     IconBtn(IconKind.Eraser, vm.mode == Mode.Erase, label = "Eraser") { pick(vm.mode == Mode.Erase) { vm.switchMode(Mode.Erase) } }
                     IconBtn(IconKind.Lasso, vm.mode == Mode.Lasso, label = "Lasso") { pick(vm.mode == Mode.Lasso) { vm.switchMode(Mode.Lasso) } }
+                    IconBtn(IconKind.Shapes, vm.mode == Mode.Shape, label = "Shapes") { pick(vm.mode == Mode.Shape) { vm.switchMode(Mode.Shape); vm.optionsOpen = true } }
                     Spacer(Modifier.width(10.dp))
                     // colour dot + chevron: opens / closes the options card
                     Row(Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (vm.optionsOpen) PillSelected else Color(0xFF383C43)).semantics { contentDescription = "Tool options" }
                         .clickable { vm.optionsOpen = !vm.optionsOpen }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (vm.mode == Mode.Draw) { Box(Modifier.size(20.dp).background(vm.slotColors[vm.colorIdx], RoundedCornerShape(4.dp)).border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))); Spacer(Modifier.width(6.dp)) }
+                        if (vm.mode == Mode.Draw || vm.mode == Mode.Shape) { Box(Modifier.size(20.dp).background(vm.slotColors[vm.colorIdx], RoundedCornerShape(4.dp)).border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))); Spacer(Modifier.width(6.dp)) }
                         Box(Modifier.graphicsLayer { rotationZ = if (vm.optionsOpen) 180f else 0f }) { ToolIcon(IconKind.ChevronDown, Color.White, Modifier.size(18.dp)) }
                     }
                     Spacer(Modifier.weight(1f))
@@ -178,12 +179,14 @@ fun EditorChrome(
 private fun currentToolIcon(vm: DrawingViewModel) = when {
     vm.mode == Mode.Erase -> IconKind.Eraser
     vm.mode == Mode.Lasso -> IconKind.Lasso
+    vm.mode == Mode.Shape -> IconKind.Shapes
     vm.tool == Tool.Highlighter -> IconKind.Highlighter
     vm.tool == Tool.Marker -> IconKind.Marker
     else -> penIcon(vm.tool)
 }
 
 private fun penIcon(t: Tool) = when (t) { Tool.Ball -> IconKind.Ball; Tool.Fountain -> IconKind.Fountain; else -> IconKind.Pen }
+private fun shapeIcon(k: ShapeKind) = when (k) { ShapeKind.Line -> IconKind.ShapeLine; ShapeKind.Arrow -> IconKind.ShapeArrow; ShapeKind.Rect -> IconKind.ShapeRect; ShapeKind.Ellipse -> IconKind.ShapeEllipse; ShapeKind.Triangle -> IconKind.ShapeTriangle }
 private fun lineIcon(s: LineStyle) = when (s) { LineStyle.Solid -> IconKind.LineSolid; LineStyle.Dashed -> IconKind.Dashed; LineStyle.DashDot -> IconKind.DashDot }
 
 @Composable
@@ -213,6 +216,17 @@ private fun OptionsRow(vm: DrawingViewModel, onPickColor: (Int) -> Unit, onPress
                 IconBtn(IconKind.Close, label = "Deselect") { vm.clearSelection() }
             }
         }
+        Mode.Shape -> Column(horizontalAlignment = Alignment.CenterHorizontally) { // two rows: one would not fit a portrait screen
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShapeKind.entries.forEach { k -> IconBtn(shapeIcon(k), k == vm.shapeKind, label = k.label) { vm.chooseShapeKind(k) } }
+                Divider()
+                AngleToggle(vm)
+                IconBtn(IconKind.EqualSides, label = "Equal sides: ${if (vm.equalSides) "on" else "off"}", tint = if (vm.equalSides) Accent else Dim) { vm.toggleEqualSides() }
+                if (vm.tool.base == Tool.Pen) IconBtn(lineIcon(vm.lineStyle), label = "Line: ${vm.lineStyle.label}", tint = if (vm.lineStyle == LineStyle.Solid) Dim else Accent, onClick = vm::cycleLineStyle)
+                Divider(); IconBtn(IconKind.Trash, enabled = vm.shapeSel != null, label = "Delete shape", onClick = vm::deleteShape) // always there: the row must not shift
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) { StyleControls(vm, onPickColor) }
+        }
         Mode.Draw -> {
             if (vm.tool.base == Tool.Pen) {
                 IconBtn(penIcon(vm.tool), label = "Pen type: ${vm.tool.label}", onClick = vm::cyclePenType)
@@ -220,26 +234,36 @@ private fun OptionsRow(vm: DrawingViewModel, onPickColor: (Int) -> Unit, onPress
                 Divider()
                 IconBtn(IconKind.Settings, label = "Pen settings: pressure and gestures", onClick = onPressure); Divider()
             }
-            var edit by remember { mutableStateOf<String?>(null) } // "size" or "alpha": which preset is being edited
-            vm.sizePresets.forEachIndexed { i, v -> SizeChip(v, i == vm.sizeIdx, "Size ${i + 1}", { edit = "size" }) { vm.selectSize(i) } }
-            if (vm.tool.base == Tool.Highlighter) {
-                Divider()
-                vm.hlAlphas.forEachIndexed { i, a -> AlphaChip(vm.slotColors[vm.colorIdx], a, i == vm.hlAlphaIdx, "Opacity ${i + 1}", { edit = "alpha" }) { vm.selectHlAlpha(i) } }
-            }
-            if (edit == "size") PresetDialog("Thickness (preset ${vm.sizeIdx + 1})", vm.penSize, 1f..40f, { vm.setPresetSize(it) }, { edit = null }) { v ->
-                Box(Modifier.height(44.dp).fillMaxWidth(), Alignment.Center) { Box(Modifier.fillMaxWidth().height(v.coerceIn(1f, 40f).dp).background(vm.slotColors[vm.colorIdx].copy(alpha = if (vm.tool.base == Tool.Highlighter) vm.hlAlpha else 1f), CircleShape)) }
-            }
-            if (edit == "alpha") PresetDialog("Opacity (preset ${vm.hlAlphaIdx + 1})", vm.hlAlpha, 0.1f..0.9f, { vm.setHlAlpha(it) }, { edit = null }) { v ->
-                Box(Modifier.height(44.dp).fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Box(Modifier.fillMaxWidth(0.9f).height(24.dp).background(vm.slotColors[vm.colorIdx].copy(alpha = v), RoundedCornerShape(4.dp))) }
-            }
-            Divider()
-            vm.slotColors.forEachIndexed { i, c -> Swatch(c, i == vm.colorIdx, "Colour ${i + 1}", { vm.selectColor(i) }, { vm.selectColor(i); onPickColor(i) }) }
-            IconBtn(IconKind.Plus, label = "Custom colour") { onPickColor(vm.colorIdx) }
+            StyleControls(vm, onPickColor)
             Divider()
             // icon only (tinted by state); the mode is shown as a toast when tapped
             IconBtn(when (vm.snap) { Snap.Off -> IconKind.ShapesOff; Snap.Hold -> IconKind.ShapesHold; Snap.Always -> IconKind.ShapesAlways }, label = "Shape snap: ${vm.snap.label}", tint = if (vm.snap == Snap.Off) Dim else Accent) { vm.cycleSnap(); vm.toast = vm.snap.hint }
+            if (vm.snap != Snap.Off) AngleToggle(vm)
         }
     }
+}
+
+@Composable
+private fun AngleToggle(vm: DrawingViewModel) = IconBtn(IconKind.AngleSnap, label = "Angle snap: ${if (vm.angleSnap) "on" else "off"}", tint = if (vm.angleSnap) Accent else Dim) { vm.toggleAngleSnap() }
+
+/** Thickness presets, highlighter opacity and colours of the current tool: shared by writing and the shape tool. */
+@Composable
+private fun StyleControls(vm: DrawingViewModel, onPickColor: (Int) -> Unit) {
+    var edit by remember { mutableStateOf<String?>(null) } // "size" or "alpha": which preset is being edited
+    vm.sizePresets.forEachIndexed { i, v -> SizeChip(v, i == vm.sizeIdx, "Size ${i + 1}", { edit = "size" }) { vm.selectSize(i) } }
+    if (vm.tool.base == Tool.Highlighter) {
+        Divider()
+        vm.hlAlphas.forEachIndexed { i, a -> AlphaChip(vm.slotColors[vm.colorIdx], a, i == vm.hlAlphaIdx, "Opacity ${i + 1}", { edit = "alpha" }) { vm.selectHlAlpha(i) } }
+    }
+    if (edit == "size") PresetDialog("Thickness (preset ${vm.sizeIdx + 1})", vm.penSize, 1f..40f, { vm.setPresetSize(it) }, { vm.restyle(size = vm.penSize); edit = null }) { v ->
+        Box(Modifier.height(44.dp).fillMaxWidth(), Alignment.Center) { Box(Modifier.fillMaxWidth().height(v.coerceIn(1f, 40f).dp).background(vm.slotColors[vm.colorIdx].copy(alpha = if (vm.tool.base == Tool.Highlighter) vm.hlAlpha else 1f), CircleShape)) }
+    }
+    if (edit == "alpha") PresetDialog("Opacity (preset ${vm.hlAlphaIdx + 1})", vm.hlAlpha, 0.1f..0.9f, { vm.setHlAlpha(it) }, { vm.restyle(alpha = vm.hlAlpha); edit = null }) { v ->
+        Box(Modifier.height(44.dp).fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Box(Modifier.fillMaxWidth(0.9f).height(24.dp).background(vm.slotColors[vm.colorIdx].copy(alpha = v), RoundedCornerShape(4.dp))) }
+    }
+    Divider()
+    vm.slotColors.forEachIndexed { i, c -> Swatch(c, i == vm.colorIdx, "Colour ${i + 1}", { vm.selectColor(i) }, { vm.selectColor(i); onPickColor(i) }) }
+    IconBtn(IconKind.Plus, label = "Custom colour") { onPickColor(vm.colorIdx) }
 }
 
 /** Bottom-left pill: current page / total (tap for the page grid) and zoom (tap to reset). Paging is the up/down pair at the right. */

@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import androidx.ink.brush.Brush
+import androidx.ink.brush.compose.composeColor
+import androidx.ink.brush.compose.createWithComposeColor
 import androidx.ink.geometry.AffineTransform
 import androidx.ink.geometry.Intersection.intersects
 import androidx.ink.geometry.MutableParallelogram
@@ -34,7 +36,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class Screen { Home, Editor, Settings }
-enum class Mode { Draw, Erase, Lasso }
+enum class Mode { Draw, Erase, Lasso, Shape }
+/** The shape whose handles are showing: an ordinary stroke plus the geometry read back from it. */
+class ShapeSel(val page: String, val stroke: Stroke, val shape: Shape)
+/** A shape while the pen is still down; [replaces] is the stroke it stands in for (null = a new one). */
+class ShapeLive(val page: String, val shape: Shape, val stroke: Stroke, val replaces: Stroke?)
+private enum class ShapeGesture { None, Ignore, HoldWatch, Held, Press, Drawing, Handle, Moving }
 /** Which strokes the eraser touches. Ordinal is stored in prefs: only append. */
 enum class EraseTarget(val label: String) { All("All"), Ink("Ink only"), Highlighter("Highlighter only");
     fun allows(s: Stroke) = when (this) { All -> true; Ink -> Pens.toolOf(s.brush.family) != Tool.Highlighter; Highlighter -> Pens.toolOf(s.brush.family) == Tool.Highlighter } }
@@ -732,12 +739,16 @@ class DrawingViewModel : ViewModel() {
         Tool.Marker to ToolState(listOf(Color.Black, Color(0xFF2F6FED), Color(0xFFD62828), Color(0xFF2E9E4F), Color(0xFFF08A3C)), listOf(4f, 8f, 14f)),
     )
     var mode by mutableStateOf(Mode.Draw); private set
-    fun switchMode(m: Mode) { mode = m; if (m != Mode.Lasso) clearSelection() }
+    fun switchMode(m: Mode) {
+        val keep = m == mode || (m == Mode.Shape && mode == Mode.Draw) // shape handles survive picking the shape tool
+        mode = m
+        if (m != Mode.Lasso && !keep) clearSelection()
+    }
     var tool by mutableStateOf(Tool.Pen)
     var penStyle by mutableStateOf(Tool.Pen); private set // the pen type (Pen / Ball / Fountain) last used: what the pen button selects
     var lineStyle by mutableStateOf(LineStyle.Solid); private set // solid / dashed / dotted, for every pen type
     fun cyclePenType() { val t = listOf(Tool.Pen, Tool.Ball, Tool.Fountain); selectTool(t[(t.indexOf(penStyle) + 1) % t.size]); toast = penStyle.label }
-    fun cycleLineStyle() { lineStyle = LineStyle.entries[(lineStyle.ordinal + 1) % LineStyle.entries.size]; penPrefs?.edit()?.putInt("lineStyle", lineStyle.ordinal)?.apply(); toast = "${lineStyle.label} line" }
+    fun cycleLineStyle() { lineStyle = LineStyle.entries[(lineStyle.ordinal + 1) % LineStyle.entries.size]; penPrefs?.edit()?.putInt("lineStyle", lineStyle.ordinal)?.apply(); toast = "${lineStyle.label} line"; restyle(style = lineStyle) }
     private val ts get() = states.getValue(tool.base)
     val slotColors get() = ts.colors
     val sizePresets get() = ts.sizes
@@ -749,7 +760,7 @@ class DrawingViewModel : ViewModel() {
     val hlAlphas = mutableStateListOf(0.25f, 0.4f, 0.6f)
     var hlAlphaIdx by mutableIntStateOf(1); private set
     val hlAlpha get() = hlAlphas[hlAlphaIdx]
-    fun selectHlAlpha(i: Int) { hlAlphaIdx = i; switchMode(Mode.Draw); penPrefs?.edit()?.putInt("hlAlphaIdx", i)?.apply() }
+    fun selectHlAlpha(i: Int) { hlAlphaIdx = i; leaveForDraw(); penPrefs?.edit()?.putInt("hlAlphaIdx", i)?.apply(); restyle(alpha = hlAlpha) }
     fun setHlAlpha(v: Float) { hlAlphas[hlAlphaIdx] = v.coerceIn(0.1f, 0.9f); penPrefs?.edit()?.putFloat("hlAlpha$hlAlphaIdx", hlAlphas[hlAlphaIdx])?.apply() }
     private var brushKey: List<Any>? = null
     private var brushVal: Brush? = null
@@ -794,6 +805,9 @@ class DrawingViewModel : ViewModel() {
         if (tool.base == Tool.Pen) penStyle = tool
         lineStyle = LineStyle.entries.getOrElse(p.getInt("lineStyle", 0)) { LineStyle.Solid }
         snap = Snap.entries.getOrElse(p.getInt("snap", Snap.Hold.ordinal)) { Snap.Hold }
+        shapeKind = ShapeKind.entries.getOrElse(p.getInt("shapeKind", 0)) { ShapeKind.Line }
+        angleSnap = p.getBoolean("angleSnap", true)
+        equalSides = p.getBoolean("equalSides", false)
         smoothing = p.getInt("smoothing", 0).coerceIn(0, 2)
         eraserIdx = p.getInt("eraserIdx", 1).coerceIn(0, eraserSizes.lastIndex)
         eraserPartial = p.getBoolean("eraserPartial", false)
@@ -801,8 +815,10 @@ class DrawingViewModel : ViewModel() {
     }
 
     fun selectTool(t: Tool) { tool = t; if (t.base == Tool.Pen) penStyle = t; switchMode(Mode.Draw); penPrefs?.edit()?.putInt("tool", t.ordinal)?.apply() }
-    fun selectColor(i: Int) { colorIdx = i; switchMode(Mode.Draw); penPrefs?.edit()?.putInt("${tool.base.name}_colorIdx", i)?.apply() }
-    fun selectSize(i: Int) { sizeIdx = i; switchMode(Mode.Draw); penPrefs?.edit()?.putInt("${tool.base.name}_sizeIdx", i)?.apply() }
+    fun selectColor(i: Int) { colorIdx = i; leaveForDraw(); penPrefs?.edit()?.putInt("${tool.base.name}_colorIdx", i)?.apply(); restyle(color = slotColors[i]) }
+    fun selectSize(i: Int) { sizeIdx = i; leaveForDraw(); penPrefs?.edit()?.putInt("${tool.base.name}_sizeIdx", i)?.apply(); restyle(size = penSize) }
+    /** Choosing a colour or size goes back to writing, except in the shape tool. */
+    private fun leaveForDraw() { if (mode != Mode.Shape) switchMode(Mode.Draw) }
     fun setSlotColor(i: Int, c: Color) { ts.colors[i] = c; penPrefs?.edit()?.putInt("${tool.base.name}_slot$i", c.toArgb())?.apply() }
     fun setPresetSize(v: Float) { ts.sizes[ts.sizeIdx] = v.coerceIn(1f, 40f); penPrefs?.edit()?.putFloat("${tool.base.name}_size${ts.sizeIdx}", ts.sizes[ts.sizeIdx])?.apply() }
     fun setPressure(l: Int) { pressureLevel = l; penPrefs?.edit()?.putInt("pressureLevel", l)?.apply() }
@@ -814,8 +830,8 @@ class DrawingViewModel : ViewModel() {
         PenAction.Redo -> redo()
         PenAction.NextColor -> selectColor((colorIdx + 1) % slotColors.size)
         PenAction.CycleSize -> selectSize((sizeIdx + 1) % sizePresets.size)
-        PenAction.ThickerPen -> setPresetSize(penSize + 1f)
-        PenAction.ThinnerPen -> setPresetSize(penSize - 1f)
+        PenAction.ThickerPen -> { setPresetSize(penSize + 1f); restyle(size = penSize) }
+        PenAction.ThinnerPen -> { setPresetSize(penSize - 1f); restyle(size = penSize) }
     }
 
     // ---- strokes live per page in page-local coordinates; undo/redo is a list of per-page changes (ids, so page moves keep working)
@@ -876,10 +892,9 @@ class DrawingViewModel : ViewModel() {
     }
 
     private fun snapped(s: Stroke): Stroke {
-        if (snap == Snap.Off || s.inputs.size < 6) return s
+        if (snap != Snap.Always || s.inputs.size < 6) return s // "Hold" already happened while the pen was down (shapePen)
         val pts = StrokeOps.points(s)
-        if (snap == Snap.Hold && !Shapes.heldAtEnd(pts)) return s
-        val shape = Shapes.classify(pts) ?: return s
+        val shape = Shapes.classify(pts)?.let { if (it is Shape.Line) Shapes.drawn(ShapeKind.Line, it.a, it.b, false, angleStep) else it } ?: return s
         android.util.Log.d("InkPad", "snapped to ${shape::class.simpleName}")
         return StrokeOps.fromPoints(s, Shapes.outline(shape, pts.map { it.pressure }.average().toFloat()))
     }
@@ -891,7 +906,7 @@ class DrawingViewModel : ViewModel() {
         for (st in finished) {
             val i = layout.pageAt(st.inputs.get(0).y).coerceIn(0, pages.lastIndex)
             val id = pages[i].id
-            if (!pageStrokes.containsKey(id)) pageStrokes[id] = PageFile.load(store!!.pageFile(nbId, id)) // not loaded yet (a fast flick): load it now, never drop the stroke
+            loadNow(id)
             val local = StrokeOps.translate(st, 0f, -layout.tops[i])
             val others = strokesOf(id)
             val hit = if (tool != Tool.Highlighter && local.inputs.size >= 12) Scribble.victims(StrokeOps.points(local), others.map { StrokeOps.points(it) }) else emptyList()
@@ -947,7 +962,7 @@ class DrawingViewModel : ViewModel() {
 
     fun debugZoom(factor: Float) { val c = Offset(viewSize.width / 2f, viewSize.height / 2f); transform(c, Offset.Zero, factor / zoom * zoom) }
 
-    fun clear() { val id = page?.id ?: return; if (strokesOf(id).isNotEmpty()) commitPages(mapOf(id to emptyList())) }
+    fun clear() { val id = page?.id ?: return; clearSelection(); if (strokesOf(id).isNotEmpty()) commitPages(mapOf(id to emptyList())) }
 
     // ---- lasso: draw a loop with the pen to select strokes of one page, drag inside the selection to move it
     val lassoPts = mutableStateListOf<Offset>() // screen points of the loop being drawn
@@ -1018,7 +1033,191 @@ class DrawingViewModel : ViewModel() {
         commitPages(mapOf(id to strokesOf(id).map { rotated[it] ?: it }))
         selection = rotated.values.toSet(); selBounds = boundsOf(selection)
     }
-    fun clearSelection() { selection = emptySet(); selPage = null; selBounds = null; moveDelta = Offset.Zero }
+    fun clearSelection() { selection = emptySet(); selPage = null; selBounds = null; moveDelta = Offset.Zero; clearShape() }
+
+    // ---- shapes: the shape tool, hold-to-shape and handle editing. All geometry is in page-local coordinates.
+    var shapeKind by mutableStateOf(ShapeKind.Line); private set
+    fun chooseShapeKind(k: ShapeKind) { shapeKind = k; shapeSel = null; penPrefs?.edit()?.putInt("shapeKind", k.ordinal)?.apply() }
+    var angleSnap by mutableStateOf(true); private set
+    fun toggleAngleSnap() { angleSnap = !angleSnap; penPrefs?.edit()?.putBoolean("angleSnap", angleSnap)?.apply(); toast = if (angleSnap) "Angles snap to 15°" else "Free angles" }
+    var equalSides by mutableStateOf(false); private set
+    fun toggleEqualSides() { equalSides = !equalSides; penPrefs?.edit()?.putBoolean("equalSides", equalSides)?.apply(); toast = if (equalSides) "Square / circle / equal triangle" else "Any proportions" }
+    private val angleStep get() = if (angleSnap) (Math.PI / 12).toFloat() else 0f
+
+    var shapeSel by mutableStateOf<ShapeSel?>(null); private set
+    var shapeLive by mutableStateOf<ShapeLive?>(null); private set
+
+    private var gesture = ShapeGesture.None
+    private var penDown = false
+    private var taken = false            // this pen contact belongs to the shape code: the wet ink must not see it
+    private var gPage = ""
+    private var gStart = P(0f, 0f)       // where the pen went down, the hold anchor, or the grab point
+    private var gLast = P(0f, 0f)
+    private var gBase: Shape? = null     // the shape being adjusted, as it was when the drag began
+    private var gHandle = 0
+    private var gMoved = false
+    private val gPts = ArrayList<P>()
+    private var holdJob: kotlinx.coroutines.Job? = null
+
+    private fun clearShape() {
+        holdJob?.cancel(); shapeSel = null; shapeLive = null
+        gesture = if (taken) ShapeGesture.Ignore else ShapeGesture.None
+    }
+
+    private fun loadNow(id: String) { if (!pageStrokes.containsKey(id)) pageStrokes[id] = PageFile.load(store!!.pageFile(nbId, id)) } // not loaded yet (a fast flick): load it now, never drop a stroke
+
+    /** Every pen event, before the ink view sees it. True = taken for shapes, so the ink view must not draw with it. */
+    fun shapePen(screen: Offset, pressed: Boolean, fresh: Boolean, pressure: Float): Boolean {
+        if (mode != Mode.Draw && mode != Mode.Shape) { penDown = false; taken = false; return false }
+        if (pressed && (fresh || !penDown)) { penDown = true; shapeDown(screen, pressure) }
+        else if (pressed) shapeMove(screen, pressure)
+        else if (penDown) { penDown = false; val t = taken; shapeUp(); return t }
+        else return false
+        return taken
+    }
+
+    private fun localOn(id: String, screen: Offset): P? {
+        val i = indexOfPage(id); if (i < 0) return null
+        val d = toDoc(screen)
+        return P(d.x, d.y - layout.tops[i])
+    }
+
+    private fun shapeDown(screen: Offset, pressure: Float) {
+        holdJob?.cancel(); shapeLive = null; taken = false; gMoved = false; gesture = ShapeGesture.None
+        if (pages.isEmpty()) return
+        val sel = shapeSel
+        if (sel != null) {
+            val p = localOn(sel.page, screen)
+            if (p != null) {
+                val hs = Shapes.handles(sel.shape)
+                val k = hs.indices.minByOrNull { Geom.dist(p, hs[it]) }!!
+                val onHandle = Geom.dist(p, hs[k]) * zoom < HANDLE_HIT_PX
+                if (onHandle || (mode == Mode.Shape && near(sel.stroke, p))) {
+                    gesture = if (onHandle) ShapeGesture.Handle else ShapeGesture.Moving
+                    taken = true; gPage = sel.page; gHandle = k; gStart = p; gBase = sel.shape
+                    return
+                }
+            }
+        }
+        val d = toDoc(screen)
+        val i = layout.pageAt(d.y).coerceIn(0, pages.lastIndex)
+        val p = P(d.x, d.y - layout.tops[i], 0L, pressure)
+        gPage = pages[i].id; gStart = p; gLast = p
+        if (mode == Mode.Shape) {
+            taken = true
+            if (!onPage(screen)) { shapeSel = null; gesture = ShapeGesture.Ignore; return }
+            loadNow(gPage); gesture = ShapeGesture.Press // a tap or a new shape: decided by whether the pen moves
+        } else {
+            shapeSel = null // writing anywhere else dismisses the handles
+            if (snap != Snap.Off && onPage(screen)) { loadNow(gPage); gesture = ShapeGesture.HoldWatch; gPts.clear(); gPts.add(p); startHold() }
+        }
+    }
+
+    private fun startHold() {
+        holdJob?.cancel()
+        holdJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(HOLD_MS)
+            if (gesture != ShapeGesture.HoldWatch) return@launch
+            var shape = Shapes.classify(gPts) ?: return@launch
+            if (shape is Shape.Line) shape = Shapes.drawn(ShapeKind.Line, shape.a, shape.b, false, angleStep)
+            gesture = ShapeGesture.Held; taken = true; gBase = shape; gStart = gPts.last(); gMoved = false
+            preview(shape, brush, null, gPts.map { it.pressure }.average().toFloat())
+        }
+    }
+
+    private fun preview(shape: Shape, brush: Brush, replaces: Stroke?, pressure: Float) {
+        shapeLive = ShapeLive(gPage, shape, StrokeOps.fromPoints(brush, Shapes.outline(shape, pressure.coerceIn(0.05f, 1f))), replaces)
+    }
+
+    private fun shapeMove(screen: Offset, pressure: Float) {
+        val i = indexOfPage(gPage); if (i < 0) return
+        val p = (localOn(gPage, screen) ?: return).copy(pressure = pressure)
+        val pg = pages[i]
+        val onPaper = p.copy(x = p.x.coerceIn(0f, pg.w), y = p.y.coerceIn(0f, pg.h))
+        val base = gBase
+        when (gesture) {
+            ShapeGesture.HoldWatch -> { gPts.add(p); if (Geom.dist(p, gLast) > HOLD_RADIUS) { gLast = p; startHold() } }
+            ShapeGesture.Held -> {
+                if (!gMoved && Geom.dist(p, gStart) > HOLD_RADIUS) gMoved = true
+                val live = shapeLive ?: return
+                if (gMoved && base != null) preview(Shapes.adjustHeld(base, gStart, p, angleStep), live.stroke.brush, null, live.stroke.inputs.get(0).pressure)
+            }
+            ShapeGesture.Press, ShapeGesture.Drawing -> {
+                if (gesture == ShapeGesture.Press && Geom.dist(p, gStart) * zoom < TAP_SLOP_PX) return
+                gesture = ShapeGesture.Drawing; shapeSel = null
+                preview(Shapes.drawn(shapeKind, gStart.copy(pressure = 1f), onPaper.copy(pressure = 1f), equalSides, angleStep), brush, null, NEW_PRESSURE)
+            }
+            ShapeGesture.Handle, ShapeGesture.Moving -> {
+                val sel = shapeSel ?: return
+                if (base == null || (!gMoved && Geom.dist(p, gStart) * zoom < TAP_SLOP_PX)) return
+                gMoved = true
+                val shape = if (gesture == ShapeGesture.Moving) Shapes.moved(base, p.x - gStart.x, p.y - gStart.y)
+                    else Shapes.dragHandle(base, gHandle, p.copy(pressure = 1f, t = 0L), equalSides, angleStep)
+                preview(shape, sel.stroke.brush, sel.stroke, sel.stroke.inputs.get(0).pressure)
+            }
+            ShapeGesture.None, ShapeGesture.Ignore -> {}
+        }
+    }
+
+    private fun shapeUp() {
+        holdJob?.cancel()
+        val g = gesture; val live = shapeLive
+        gesture = ShapeGesture.None; shapeLive = null; taken = false
+        if (g == ShapeGesture.Press) selectShapeAt(gStart)
+        else if (live != null) putShape(live.page, live.shape, live.stroke, live.replaces)
+    }
+
+    /** Adds [stroke] (or swaps it in for [replaces]) as one undo step, cut to the page, and leaves its handles showing. */
+    private fun putShape(id: String, shape: Shape, stroke: Stroke, replaces: Stroke?) {
+        val pg = pages.firstOrNull { it.id == id } ?: return
+        val pts = StrokeOps.points(stroke)
+        val runs = Geom.clipRect(pts, pg.w, pg.h)
+        if (runs.isEmpty()) return // dragged fully off the page: keep the original
+        val whole = runs.size == 1 && runs[0] === pts
+        val added = if (whole) listOf(stroke) else runs.map { StrokeOps.fromPoints(stroke.brush, it) }
+        val list = strokesOf(id)
+        if (replaces != null && replaces !in list) return
+        commitPages(mapOf(id to if (replaces == null) list + added else list.flatMap { if (it === replaces) added else listOf(it) }))
+        shapeSel = if (whole) ShapeSel(id, stroke, shape) else null
+    }
+
+    /** True when page point [p] is on the line of [s], with a finger-sized margin. */
+    private fun near(s: Stroke, p: P): Boolean {
+        val tol = maxOf(SHAPE_TAP_PX / zoom, s.brush.size)
+        val box = s.shape.computeBoundingBox() ?: return false
+        if (p.x < box.xMin - tol || p.x > box.xMax + tol || p.y < box.yMin - tol || p.y > box.yMax + tol) return false
+        return StrokeOps.points(s).zipWithNext().any { (a, b) ->
+            val dx = b.x - a.x; val dy = b.y - a.y; val l2 = dx * dx + dy * dy
+            val t = if (l2 == 0f) 0f else (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).coerceIn(0f, 1f)
+            kotlin.math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) <= tol
+        }
+    }
+
+    /** Tap with the shape tool: the topmost shape under the pen gets handles; anywhere else dismisses them. */
+    private fun selectShapeAt(p: P) {
+        shapeSel = strokesOf(gPage).asReversed().firstNotNullOfOrNull { st ->
+            if (!near(st, p)) null else Shapes.recognise(StrokeOps.points(st))?.let { ShapeSel(gPage, st, it) }
+        }
+    }
+
+    /** Applies a changed colour, thickness, line style or opacity to the shape with handles (shape tool only). */
+    fun restyle(color: Color? = null, size: Float? = null, style: LineStyle? = null, alpha: Float? = null) {
+        if (mode != Mode.Shape) return
+        val sel = shapeSel ?: return
+        val old = sel.stroke.brush
+        val t = Pens.toolOf(old.family)
+        val c = (color ?: old.composeColor).copy(alpha = if (t == Tool.Highlighter) alpha ?: old.composeColor.alpha else 1f)
+        val family = Pens.family(t, Pens.levelOf(old.family), if (t.base == Tool.Pen) style ?: Pens.styleOf(old.family) else LineStyle.Solid)
+        val new = Brush.createWithComposeColor(family, c, size ?: old.size, old.epsilon)
+        if (new.colorLong == old.colorLong && new.size == old.size && new.family == old.family) return
+        putShape(sel.page, sel.shape, StrokeOps.fromPoints(new, StrokeOps.points(sel.stroke)), sel.stroke)
+    }
+
+    fun deleteShape() {
+        val sel = shapeSel ?: return
+        shapeSel = null
+        commitPages(mapOf(sel.page to strokesOf(sel.page).filter { it !== sel.stroke }))
+    }
 
     // ---- stroke eraser: live while dragging (across pages), one undo step when the pen lifts
     private var prev: MutableVec? = null
@@ -1065,6 +1264,12 @@ class DrawingViewModel : ViewModel() {
     }
 
     companion object {
+        private const val HOLD_MS = 350L
+        private const val HOLD_RADIUS = 10f       // page units: less movement than this is a resting pen
+        private const val HANDLE_HIT_PX = 36f
+        private const val SHAPE_TAP_PX = 24f
+        private const val TAP_SLOP_PX = 10f
+        private const val NEW_PRESSURE = 0.5f     // drawn shapes have no pen pressure of their own
         private const val MAX_ZOOM = 6f
         private const val OVERSCROLL_TARGET = 300f   // px of stretch (visible) that fills the ring
         private const val OVERSCROLL_RESISTANCE = 0.55f // the end follows the finger at about half speed

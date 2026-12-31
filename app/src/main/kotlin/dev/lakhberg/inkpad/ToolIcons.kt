@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 
 enum class IconKind { Pen, Highlighter, Marker, Eraser, Lasso, Shapes, Undo, Redo, Finger, Grid, Back, More, ChevronUp, ChevronDown, Plus, Curve, Trash, Export,
     Settings, Folder, Tag, Search, Close, Check, Add, Restore, Share, Image, Pdf, Notebook, Paper, MoreH, ChevronLeft, ChevronRight,
-    EraseStroke, EraseCut, Layers, PageOne, PageAll, Sun, Moon, Copy, Paste, Rotate, ShapesOff, ShapesHold, ShapesAlways, Ball, Fountain, Dashed, DashDot, LineSolid }
+    EraseStroke, EraseCut, Layers, PageOne, PageAll, Sun, Moon, Copy, Paste, Rotate, ShapesOff, ShapesHold, ShapesAlways, Ball, Fountain, Dashed, DashDot, LineSolid, ShapeLine, ShapeArrow, ShapeRect, ShapeEllipse, ShapeTriangle, AngleSnap, EqualSides }
 
 /** Hand-drawn line icons on a 24 x 24 grid (no icon-font dependency, scale and tint freely). */
 @Composable
@@ -48,6 +48,13 @@ fun ToolIcon(kind: IconKind, tint: Color, modifier: Modifier = Modifier) = Canva
                 else -> drawCircle(tint, 3f * u, o(18f, 6f))
             }
         }
+        IconKind.ShapeLine -> { line(5f, 19f, 19f, 5f); drawCircle(tint, 2.2f * u, o(5f, 19f)); drawCircle(tint, 2.2f * u, o(19f, 5f)) }
+        IconKind.ShapeArrow -> { line(5f, 19f, 19f, 5f); drawPath(poly(10f, 5f, 19f, 5f, 19f, 14f), tint, style = st) }
+        IconKind.ShapeRect -> drawRoundRect(tint, o(4f, 6f), Size(16f * u, 12f * u), androidx.compose.ui.geometry.CornerRadius(1f * u), style = st)
+        IconKind.ShapeEllipse -> drawOval(tint, o(3f, 6f), Size(18f * u, 12f * u), style = st)
+        IconKind.ShapeTriangle -> drawPath(poly(12f, 4f, 20f, 19f, 4f, 19f, close = true), tint, style = st)
+        IconKind.AngleSnap -> { line(4f, 19f, 20f, 19f); line(4f, 19f, 16f, 6f); drawArc(tint, -47f, 47f, false, o(-6f, 9f), Size(20f * u, 20f * u), style = Stroke(1.8f * u)) }
+        IconKind.EqualSides -> { drawRoundRect(tint, o(5f, 5f), Size(14f * u, 14f * u), androidx.compose.ui.geometry.CornerRadius(1f * u), style = st); line(12f, 2.5f, 12f, 7.5f, 1.8f); line(2.5f, 12f, 7.5f, 12f, 1.8f) }
         IconKind.Shapes -> { drawCircle(tint, 5f * u, o(9f, 9f), style = st); drawPath(poly(12f, 21f, 21f, 21f, 16.5f, 12f, close = true), tint, style = st) }
         IconKind.Undo, IconKind.Redo -> {
             val f = if (kind == IconKind.Undo) 1f else -1f
