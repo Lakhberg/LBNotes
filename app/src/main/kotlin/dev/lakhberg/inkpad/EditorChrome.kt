@@ -238,7 +238,6 @@ private fun OptionsRow(vm: DrawingViewModel, onPickColor: (Int) -> Unit, onPress
             Divider()
             // icon only (tinted by state); the mode is shown as a toast when tapped
             IconBtn(when (vm.snap) { Snap.Off -> IconKind.ShapesOff; Snap.Hold -> IconKind.ShapesHold; Snap.Always -> IconKind.ShapesAlways }, label = "Shape snap: ${vm.snap.label}", tint = if (vm.snap == Snap.Off) Dim else Accent) { vm.cycleSnap(); vm.toast = vm.snap.hint }
-            if (vm.snap != Snap.Off) AngleToggle(vm)
         }
     }
 }

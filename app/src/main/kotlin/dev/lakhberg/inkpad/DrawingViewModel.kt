@@ -1042,7 +1042,7 @@ class DrawingViewModel : ViewModel() {
     fun toggleAngleSnap() { angleSnap = !angleSnap; penPrefs?.edit()?.putBoolean("angleSnap", angleSnap)?.apply(); toast = if (angleSnap) "Angles snap to 15°" else "Free angles" }
     var equalSides by mutableStateOf(false); private set
     fun toggleEqualSides() { equalSides = !equalSides; penPrefs?.edit()?.putBoolean("equalSides", equalSides)?.apply(); toast = if (equalSides) "Square / circle / equal triangle" else "Any proportions" }
-    private val angleStep get() = if (angleSnap) (Math.PI / 12).toFloat() else 0f
+    private val angleStep get() = if (angleSnap && mode == Mode.Shape) (Math.PI / 12).toFloat() else 0f // hold-to-shape is always free-hand
 
     var shapeSel by mutableStateOf<ShapeSel?>(null); private set
     var shapeLive by mutableStateOf<ShapeLive?>(null); private set
